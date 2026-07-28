@@ -1,0 +1,61 @@
+name: Deploy to GitHub Pages
+
+on:
+  push:
+  workflow_dispatch:
+
+# GITHUB_TOKEN permissions needed to publish to Pages.
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One deployment at a time; let a running one finish rather than cancelling it.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    # Only the default branch publishes; other branches still get the checks below.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the site is intact
+        run: |
+          for f in index.html styles.css app.js; do
+            test -s "$f" || { echo "::error::missing or empty: $f"; exit 1; }
+          done
+          node --check app.js
+          grep -q 'styles.css' index.html
+          grep -q 'app.js' index.html
+
+      - name: Assemble the site
+        run: |
+          mkdir -p _site
+          cp index.html styles.css app.js _site/
+
+      - name: Configure Pages
+        if: github.ref_name == github.event.repository.default_branch
+        uses: actions/configure-pages@v5
+        with:
+          # Turn Pages on for this repo if it is not enabled yet.
+          enablement: true
+
+      - name: Upload artifact
+        if: github.ref_name == github.event.repository.default_branch
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

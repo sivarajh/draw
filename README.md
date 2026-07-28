@@ -1,5 +1,7 @@
 # Draw
 
+**Live: https://sivarajh.github.io/draw/**
+
 A drawing tool for diagrams and flowcharts. Name your diagram, build it from
 flowchart shapes and connectors, and download it as a PNG, an SVG, or an
 editable `.json` file.
@@ -72,3 +74,17 @@ what is on screen.
 | `index.html` | Page structure — toolbar, canvas, side panel |
 | `styles.css` | All styling |
 | `app.js` | Geometry, rendering, interaction, and export |
+| `.github/workflows/deploy.yml` | Publishes the site to GitHub Pages |
+
+## Deployment
+
+Every push runs a sanity check on the three site files; pushes to the default
+branch also publish them to GitHub Pages. There is nothing to build — the
+workflow copies `index.html`, `styles.css`, and `app.js` into the artifact and
+deploys it. You can also trigger a deploy by hand from the Actions tab
+(*Deploy to GitHub Pages* → *Run workflow*).
+
+The workflow asks GitHub to enable Pages on first run. If your account
+disallows that, set **Settings → Pages → Source** to **GitHub Actions** once and
+re-run the job.
+
