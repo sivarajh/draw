@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Draw — Diagram &amp; Flowchart Tool</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+      <rect x="2.5" y="3.5" width="8" height="6" rx="1.5"/>
+      <rect x="13.5" y="14.5" width="8" height="6" rx="1.5"/>
+      <path d="M6.5 9.5v4a1 1 0 0 0 1 1h10"/>
+    </svg>
+    <span>Draw</span>
+  </div>
+
+  <label class="name-field">
+    <span class="sr-only">Diagram name</span>
+    <input id="diagram-name" type="text" value="Untitled diagram" spellcheck="false"
+           aria-label="Diagram name" maxlength="120">
+  </label>
+
+  <div class="topbar-actions">
+    <button id="btn-undo" class="tb" title="Undo (Ctrl+Z)" aria-label="Undo">
+      <svg viewBox="0 0 24 24"><path d="M4 9h9a5 5 0 0 1 0 10H8"/><path d="M8 5 4 9l4 4"/></svg>
+    </button>
+    <button id="btn-redo" class="tb" title="Redo (Ctrl+Shift+Z)" aria-label="Redo">
+      <svg viewBox="0 0 24 24"><path d="M20 9h-9a5 5 0 0 0 0 10h5"/><path d="m16 5 4 4-4 4"/></svg>
+    </button>
+    <span class="sep" role="separator"></span>
+    <button id="btn-import" class="tb" title="Open a .json diagram" aria-label="Open diagram">
+      <svg viewBox="0 0 24 24"><path d="M3 7h6l2 2h10v10H3z"/></svg>
+    </button>
+    <div class="menu-wrap">
+      <button id="btn-download" class="tb primary" aria-haspopup="true" aria-expanded="false">
+        <svg viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M4 20h16"/></svg>
+        Download
+      </button>
+      <div id="download-menu" class="menu" role="menu" hidden>
+        <button role="menuitem" data-fmt="png">PNG image <em>.png</em></button>
+        <button role="menuitem" data-fmt="svg">SVG vector <em>.svg</em></button>
+        <button role="menuitem" data-fmt="json">Editable file <em>.json</em></button>
+      </div>
+    </div>
+  </div>
+</header>
+
+<main class="workspace">
+  <aside class="tools" role="toolbar" aria-label="Tools" id="tools"></aside>
+
+  <div class="canvas-wrap" id="canvas-wrap">
+    <canvas id="canvas"></canvas>
+    <textarea id="text-editor" spellcheck="false" hidden></textarea>
+    <div class="zoombar">
+      <button id="zoom-out" title="Zoom out">&minus;</button>
+      <button id="zoom-level" title="Reset zoom to 100%">100%</button>
+      <button id="zoom-in" title="Zoom in">+</button>
+      <button id="zoom-fit" title="Fit diagram to screen">Fit</button>
+    </div>
+    <p class="hint" id="hint"></p>
+  </div>
+
+  <aside class="inspector" id="inspector" aria-label="Properties"></aside>
+</main>
+
+<input id="file-input" type="file" accept="application/json,.json" hidden>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<script src="app.js"></script>
+</body>
+</html>
