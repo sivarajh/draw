@@ -37,11 +37,22 @@ jobs:
           cp index.html styles.css app.js _site/
 
       - name: Configure Pages
+        id: pages
         if: github.ref_name == github.event.repository.default_branch
         uses: actions/configure-pages@v5
+        continue-on-error: true
         with:
-          # Turn Pages on for this repo if it is not enabled yet.
+          # Try to turn Pages on; needs a token allowed to administer the repo.
           enablement: true
+
+      - name: Explain how to enable Pages
+        if: steps.pages.outcome == 'failure'
+        run: |
+          echo "::error::GitHub Pages is not enabled for this repository, and this \
+          workflow's token may not enable it. Turn it on once under \
+          Settings -> Pages -> Build and deployment -> Source: GitHub Actions, \
+          then re-run this workflow."
+          exit 1
 
       - name: Upload artifact
         if: github.ref_name == github.event.repository.default_branch
