@@ -28,6 +28,11 @@ curved, with arrowheads on either end, and each connector can carry a label.
 any of eight handles, duplicate, reorder, and delete. Full undo/redo history.
 Double-click anything to label it. Freehand pen for annotation.
 
+**Animation** — set connectors flowing to show direction of travel, and press
+**Play** (or `A`) to walk the diagram through: each shape lights up in turn and a
+token travels the links between them, following the flow from its start shapes.
+Speed is adjustable, and the walkthrough is part of what you download.
+
 **Canvas** — grid with optional snapping, pan (hold space or drag with the
 middle button), zoom (ctrl+scroll, or the zoom bar), and fit-to-screen.
 
@@ -41,6 +46,8 @@ off.
 | ------ | ---------- |
 | **PNG** | Sharing and embedding. Rendered at 2× for crisp text. |
 | **SVG** | Vector output for print, docs, or further editing elsewhere. |
+| **Animated SVG** | The walkthrough and the flowing links, as a self-contained vector file that loops in any browser. No JavaScript — plain SMIL, so it animates wherever SVG does. |
+| **Animated video** | A `.webm` recording of one loop, for slides and chat apps that will not animate an SVG. |
 | **JSON** | Reopening the diagram here later — the editable source. |
 
 Exports are cropped to the diagram's contents with a small margin, on a white or
@@ -64,6 +71,7 @@ what is on screen.
 | `Del` | Delete selection (and any connectors attached to it) |
 | Arrows / `Shift`+arrows | Nudge by 1px / by one grid step |
 | `Ctrl+S` | Download the editable `.json` |
+| `A` | Play / stop the walkthrough |
 | `G` | Toggle the grid |
 | Hold `Space` | Pan · `Ctrl`+scroll to zoom · `Ctrl+0` for 100% |
 

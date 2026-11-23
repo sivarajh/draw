@@ -503,3 +503,13 @@ body {
   .inspector { width: 190px; }
   .name-field input { max-width: none; }
 }
+
+/* ---------- animation ---------- */
+
+.tb.play svg { width: 15px; height: 15px; fill: currentColor; stroke: none; }
+
+.tb.play[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}

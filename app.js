@@ -47,9 +47,17 @@
     grid: true,
     snap: true,
     exportBg: 'white',
+    speed: 1,
   };
 
   const view = { x: 0, y: 0, scale: 1 };
+
+  // Animation: a shared clock drives flowing connectors and the walkthrough.
+  const ACCENT = '#4f46e5';
+  const STEP_SHAPE_MS = 700;
+  const STEP_CONN_MS = 900;
+  const END_PAUSE_MS = 900;
+  const anim = { playing: false, raf: null, now: 0, t0: 0, plan: null };
 
   const ui = {
     tool: 'select',
@@ -62,7 +70,7 @@
     spaceDown: false,
     clipboard: null,
     style: { fill: '#ffffff', stroke: '#1d2129', strokeWidth: 2, fontSize: 14, dash: false },
-    connStyle: { route: 'elbow', arrowStart: false, arrowEnd: true },
+    connStyle: { route: 'elbow', arrowStart: false, arrowEnd: true, flow: false },
   };
 
   let uid = 1;
@@ -397,6 +405,7 @@
       if (it.id === ui.editingId && it.kind !== 'connector') continue;
       drawItem(ctx, it, { skipText: it.id === ui.editingId });
     }
+    if (anim.playing && anim.plan) drawPlayback(ctx, anim.now - anim.t0, anim.plan);
 
     ctx.restore();
 
@@ -462,9 +471,17 @@
     c.lineWidth = con.strokeWidth;
     c.lineJoin = 'round';
     c.lineCap = 'round';
-    c.setLineDash(con.dash ? [7, 5] : []);
+    if (con.flow) {
+      // dashes march from the source towards the target
+      const period = 14;
+      c.setLineDash([8, 6]);
+      c.lineDashOffset = -((((opts.clock ?? anim.now) * 0.05 * doc.speed) % period) + period) % period;
+    } else {
+      c.setLineDash(con.dash ? [7, 5] : []);
+    }
     c.stroke(new Path2D(connectorD(con, pts)));
     c.setLineDash([]);
+    c.lineDashOffset = 0;
 
     const size = 5 + con.strokeWidth * 2;
     if (con.arrowEnd) c.fill(new Path2D(arrowD(pts[pts.length - 1], pts[pts.length - 2], size)));
@@ -743,9 +760,11 @@
   }
 
   const persist = () => {
+    syncClock();
     try {
       localStorage.setItem('draw.doc', JSON.stringify({
-        name: doc.name, items: doc.items, grid: doc.grid, snap: doc.snap, exportBg: doc.exportBg,
+        name: doc.name, items: doc.items, grid: doc.grid, snap: doc.snap,
+        exportBg: doc.exportBg, speed: doc.speed,
       }));
     } catch (_) { /* storage may be unavailable — not fatal */ }
   };
@@ -778,6 +797,7 @@
       stroke: ui.style.stroke === 'none' ? '#1d2129' : ui.style.stroke,
       strokeWidth: Math.max(1.5, ui.style.strokeWidth),
       dash: false,
+      flow: ui.connStyle.flow,
       text: '',
       fontSize: 12,
     };
@@ -1475,6 +1495,7 @@
     if (k === 'p') return setTool('pen');
     if (k === 'x') return setTool('text');
     if (k === 'g') { doc.grid = !doc.grid; persist(); renderInspector(); draw(); return; }
+    if (k === 'a') { togglePlayback(); renderInspector(); return; }
     const st = SHAPE_TOOLS.find((t) => t.key === k);
     if (st) setTool(st.type);
   });
@@ -1572,6 +1593,9 @@
       parts.push(field('Arrows', seg([
         { v: 'end', label: '→' }, { v: 'both', label: '↔' }, { v: 'start', label: '←' }, { v: 'none', label: '—' },
       ], arrowMode(conns[0]), 'arrows')));
+      parts.push(field('Motion', seg([
+        { v: 'flow', label: 'Flowing' }, { v: 'static', label: 'Static' },
+      ], conns[0].flow ? 'flow' : 'static', 'flow')));
     }
 
     parts.push(`<div class="field"><div class="stack">
@@ -1612,6 +1636,18 @@
         ${swatches(FILLS, ui.style.fill, 'fill')}
         <div style="height:6px"></div>
         ${swatches(STROKES, ui.style.stroke, 'stroke')}
+      </div>
+      <div class="field">
+        <label>Animation</label>
+        <div class="stack">
+          <button data-cmd="play">${anim.playing ? '■ Stop walkthrough' : '▶ Play walkthrough'}</button>
+          <button data-cmd="flow">${hasFlow() ? 'Stop connectors flowing' : 'Make connectors flow'}</button>
+        </div>
+        <div class="row" style="margin-top:7px">
+          <input type="range" id="p-speed" min="0.5" max="2.5" step="0.25" value="${doc.speed}"
+                 aria-label="Animation speed">
+          <output id="p-speed-out">${doc.speed}&times;</output>
+        </div>
       </div>
       <div class="field">
         <label>Contents</label>
@@ -1664,6 +1700,10 @@
         const kind = el.dataset.seg, v = b.dataset.value;
         if (kind === 'exportbg') { doc.exportBg = v; persist(); renderInspector(); return; }
         if (kind === 'dash') return applyToSelection((it) => { it.dash = v === 'dash'; }, 'dash', v === 'dash');
+        if (kind === 'flow') {
+          ui.connStyle.flow = v === 'flow';
+          return applyToSelection((it) => { if (isConn(it)) it.flow = ui.connStyle.flow; });
+        }
         if (kind === 'route') {
           ui.connStyle.route = v;
           return applyToSelection((it) => { if (isConn(it)) it.route = v; });
@@ -1692,6 +1732,17 @@
       font.addEventListener('change', () => commitLive());
     }
 
+    const speed = inspectorEl.querySelector('#p-speed');
+    if (speed) {
+      const out = inspectorEl.querySelector('#p-speed-out');
+      speed.addEventListener('input', () => {
+        doc.speed = +speed.value;
+        out.innerHTML = doc.speed + '&times;';
+        if (anim.playing) startPlayback();            // rebuild the plan at the new pace
+        persist();
+      });
+    }
+
     inspectorEl.querySelectorAll('[data-toggle]').forEach((b) => {
       b.addEventListener('click', () => {
         const k = b.dataset.toggle;
@@ -1705,6 +1756,24 @@
     inspectorEl.querySelectorAll('[data-cmd]').forEach((b) => {
       b.addEventListener('click', () => {
         switch (b.dataset.cmd) {
+          case 'play':
+            togglePlayback();
+            return renderInspector();
+          case 'flow': {
+            const on = !hasFlow();
+            const conns = doc.items.filter(isConn);
+            if (!conns.length) return toast('Connect a couple of shapes first.');
+            const before = snapshot();
+            conns.forEach((c) => { c.flow = on; });
+            ui.connStyle.flow = on;
+            history.past.push(before);
+            history.future.length = 0;
+            persist();
+            refreshUndo();
+            renderInspector();
+            draw();
+            return;
+          }
           case 'front': return arrange('front');
           case 'back': return arrange('back');
           case 'duplicate': return duplicateSelection();
@@ -1746,6 +1815,191 @@
   }
 
   /* ------------------------------------------------------------------ *
+   * Animation
+   * ------------------------------------------------------------------ */
+
+  const hasFlow = () => doc.items.some((i) => isConn(i) && i.flow);
+  const needsClock = () => anim.playing || hasFlow();
+
+  function tick(now) {
+    anim.raf = null;
+    anim.now = now;
+    if (anim.playing && anim.plan && now - anim.t0 >= anim.plan.total) anim.t0 = now;
+    draw();
+    if (needsClock()) anim.raf = requestAnimationFrame(tick);
+  }
+
+  /** Start the clock if anything on screen moves, stop it when nothing does. */
+  function syncClock() {
+    if (needsClock()) {
+      if (anim.raf == null) anim.raf = requestAnimationFrame(tick);
+    } else if (anim.raf != null) {
+      cancelAnimationFrame(anim.raf);
+      anim.raf = null;
+      anim.now = 0;
+    }
+  }
+
+  /** Order the diagram into a walkthrough: follow connectors out of each
+   *  start shape, visiting every shape and every link exactly once. */
+  function buildPlan() {
+    const shapes = doc.items.filter((i) => isShape(i) && i.type !== 'text');
+    const links = doc.items.filter((i) => isConn(i) && i.from.id && i.to.id);
+    if (!shapes.length) return null;
+
+    const targets = new Set(links.map((c) => c.to.id));
+    const roots = shapes.filter((s) => !targets.has(s.id));
+    const steps = [];
+    const seenShape = new Set(), seenLink = new Set();
+
+    const walk = (s) => {
+      if (!seenShape.has(s.id)) {
+        seenShape.add(s.id);
+        steps.push({ kind: 'shape', id: s.id, dur: STEP_SHAPE_MS });
+      }
+      for (const c of links) {
+        if (c.from.id !== s.id || seenLink.has(c.id)) continue;
+        seenLink.add(c.id);
+        steps.push({ kind: 'conn', id: c.id, dur: STEP_CONN_MS });
+        const next = byId(c.to.id);
+        if (!next) continue;
+        if (seenShape.has(next.id)) steps.push({ kind: 'shape', id: next.id, dur: STEP_SHAPE_MS });
+        else walk(next);
+      }
+    };
+
+    (roots.length ? roots : [shapes[0]]).forEach(walk);
+    for (const s of shapes) {
+      if (seenShape.has(s.id)) continue;      // islands with no inbound link
+      seenShape.add(s.id);
+      walk(s);
+    }
+    if (!steps.length) return null;
+
+    let t = 0;
+    for (const st of steps) {
+      st.dur = st.dur / doc.speed;
+      st.start = t;
+      t += st.dur;
+    }
+    return { steps, total: t + END_PAUSE_MS / doc.speed };
+  }
+
+  function startPlayback() {
+    const plan = buildPlan();
+    if (!plan) return toast('Add a shape or two first.');
+    anim.plan = plan;
+    anim.playing = true;
+    anim.t0 = performance.now();
+    anim.now = anim.t0;
+    updatePlayButton();
+    syncClock();
+  }
+
+  function stopPlayback() {
+    anim.playing = false;
+    anim.plan = null;
+    updatePlayButton();
+    syncClock();
+    draw();
+  }
+
+  const togglePlayback = () => (anim.playing ? stopPlayback() : startPlayback());
+
+  function updatePlayButton() {
+    const b = $('#btn-play');
+    if (!b) return;
+    b.setAttribute('aria-pressed', String(anim.playing));
+    b.querySelector('.label').textContent = anim.playing ? 'Stop' : 'Play';
+    b.querySelector('svg path').setAttribute('d',
+      anim.playing ? 'M7 6h3.5v12H7zM13.5 6H17v12h-3.5z' : 'M8 5.5v13l11-6.5z');
+    b.title = anim.playing ? 'Stop the walkthrough (A)' : 'Play the diagram through (A)';
+  }
+
+  /* point and partial polyline at a fraction along a connector ---------- */
+
+  function pointAlong(pts, t) {
+    const total = polyLength(pts) * clamp(t, 0, 1);
+    let acc = 0;
+    for (let i = 1; i < pts.length; i++) {
+      const seg = dist(pts[i - 1], pts[i]);
+      if (acc + seg >= total) return lerp(pts[i - 1], pts[i], seg ? (total - acc) / seg : 0);
+      acc += seg;
+    }
+    return pts[pts.length - 1];
+  }
+
+  function sliceAlong(pts, t) {
+    const total = polyLength(pts) * clamp(t, 0, 1);
+    const out = [pts[0]];
+    let acc = 0;
+    for (let i = 1; i < pts.length; i++) {
+      const seg = dist(pts[i - 1], pts[i]);
+      if (acc + seg >= total) {
+        out.push(lerp(pts[i - 1], pts[i], seg ? (total - acc) / seg : 0));
+        break;
+      }
+      out.push(pts[i]);
+      acc += seg;
+    }
+    return out;
+  }
+
+  const fade = (p) => (p < 0.15 ? p / 0.15 : p > 0.85 ? (1 - p) / 0.15 : 1);
+
+  /** Draw the walkthrough highlight for a moment in time, in world space. */
+  function drawPlayback(g, elapsed, plan) {
+    const el = ((elapsed % plan.total) + plan.total) % plan.total;
+    for (const st of plan.steps) {
+      if (el < st.start || el > st.start + st.dur) continue;
+      const it = byId(st.id);
+      if (!it) continue;
+      const p = clamp((el - st.start) / st.dur, 0, 1);
+
+      g.save();
+      g.globalAlpha = fade(p);
+      g.strokeStyle = ACCENT;
+      g.fillStyle = ACCENT;
+      g.lineJoin = 'round';
+      g.lineCap = 'round';
+
+      if (st.kind === 'shape') {
+        g.lineWidth = (it.strokeWidth || 2) + 2.5;
+        g.stroke(new Path2D(shapePath(it).d));
+      } else {
+        const pts = connectorPoints(it);
+        const trail = sliceAlong(pts, p);
+        g.lineWidth = (it.strokeWidth || 2) + 1.5;
+        if (trail.length > 1) {
+          g.beginPath();
+          trail.forEach((q, i) => (i ? g.lineTo(q.x, q.y) : g.moveTo(q.x, q.y)));
+          g.stroke();
+        }
+        const head = pointAlong(pts, p);
+        g.beginPath();
+        g.arc(head.x, head.y, 4 + (it.strokeWidth || 2), 0, Math.PI * 2);
+        g.fill();
+      }
+      g.restore();
+    }
+  }
+
+  /** Render the whole diagram into any context — used by canvas, PNG, video. */
+  function renderScene(g, b, elapsed, plan) {
+    g.save();
+    if (doc.exportBg === 'white') {
+      g.fillStyle = '#ffffff';
+      g.fillRect(0, 0, b.w, b.h);
+    } else {
+      g.clearRect(0, 0, b.w, b.h);
+    }
+    g.translate(-b.x, -b.y);
+    for (const it of doc.items) drawItem(g, it, { clock: elapsed });
+    if (plan) drawPlayback(g, elapsed, plan);
+    g.restore();
+  }
+
+  /* ------------------------------------------------------------------ *
    * Export
    * ------------------------------------------------------------------ */
 
@@ -1764,7 +2018,10 @@
       new Blob([JSON.stringify({ format: 'draw.v1', name: doc.name, items: doc.items }, null, 2)],
         { type: 'application/json' }),
       safeName() + '.json');
-    if (fmt === 'svg') return saveBlob(new Blob([buildSVG()], { type: 'image/svg+xml' }), safeName() + '.svg');
+    if (fmt === 'svg') return saveBlob(new Blob([buildSVG(false)], { type: 'image/svg+xml' }), safeName() + '.svg');
+    if (fmt === 'svga') return saveBlob(new Blob([buildSVG(true)], { type: 'image/svg+xml' }),
+      safeName() + '-animated.svg');
+    if (fmt === 'webm') return exportWebM();
     exportPNG();
   }
 
@@ -1792,15 +2049,94 @@
       g.fillRect(0, 0, c.width, c.height);
     }
     g.scale(scale, scale);
-    g.translate(-b.x, -b.y);
-    for (const it of doc.items) drawItem(g, it, {});
+    renderScene(g, b, 0, null);
     c.toBlob((blob) => saveBlob(blob, safeName() + '.png'), 'image/png');
+  }
+
+  /** Record one loop of the walkthrough straight off a canvas. */
+  function exportWebM() {
+    if (typeof MediaRecorder === 'undefined' || !HTMLCanvasElement.prototype.captureStream) {
+      return toast('This browser cannot record video — try the animated SVG.');
+    }
+    const plan = buildPlan();
+    if (!plan) return toast('Add a shape or two first.');
+
+    const b = contentBounds();
+    const scale = clamp(Math.min(1600 / b.w, 1200 / b.h), 1, 2);
+    const c = document.createElement('canvas');
+    c.width = Math.round(b.w * scale / 2) * 2;      // even dimensions encode cleanly
+    c.height = Math.round(b.h * scale / 2) * 2;
+    const g = c.getContext('2d');
+    g.scale(c.width / b.w, c.height / b.h);
+
+    const mime = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm']
+      .find((t) => MediaRecorder.isTypeSupported(t));
+    if (!mime) return toast('This browser cannot record video — try the animated SVG.');
+
+    const rec = new MediaRecorder(c.captureStream(30), { mimeType: mime, videoBitsPerSecond: 6e6 });
+    const chunks = [];
+    rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+    rec.onstop = () => saveBlob(new Blob(chunks, { type: mime }), safeName() + '.webm');
+
+    toast('Recording the walkthrough…');
+    renderScene(g, b, 0, plan);
+    rec.start();
+    const t0 = performance.now();
+    const frame = (now) => {
+      const elapsed = now - t0;
+      renderScene(g, b, Math.min(elapsed, plan.total - 1), plan);
+      if (elapsed < plan.total) requestAnimationFrame(frame);
+      else rec.stop();
+    };
+    requestAnimationFrame(frame);
   }
 
   const esc = (s) => String(s).replace(/[&<>"']/g, (ch) =>
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 
-  function buildSVG() {
+  /** keyTimes must be non-decreasing and span 0..1 exactly. */
+  function keyTimes(values) {
+    let prev = 0;
+    const out = values.map((v) => {
+      const t = Math.max(prev, Math.min(1, Math.max(0, v)));
+      prev = t;
+      return Math.round(t * 10000) / 10000;
+    });
+    out[0] = 0;
+    out[out.length - 1] = 1;
+    return out.join(';');
+  }
+
+  /** SMIL layer that replays the walkthrough inside the exported file. */
+  function svgWalkthrough(plan) {
+    const T = plan.total / 1000;
+    const dur = `${round1(T)}s`;
+    const parts = [`<g fill="none" stroke="${ACCENT}">`];
+
+    for (const st of plan.steps) {
+      const it = byId(st.id);
+      if (!it) continue;
+      const a = st.start / plan.total;
+      const z = (st.start + st.dur) / plan.total;
+      const inT = a + 0.1 * (z - a), outT = z - 0.1 * (z - a);
+      const opacity = `<animate attributeName="opacity" values="0;0;1;1;0;0" ` +
+        `keyTimes="${keyTimes([0, a, inT, outT, z, 1])}" dur="${dur}" repeatCount="indefinite"/>`;
+
+      if (st.kind === 'shape') {
+        parts.push(`<path d="${shapePath(it).d}" stroke-width="${(it.strokeWidth || 2) + 2.5}" ` +
+          `stroke-linejoin="round" opacity="0">${opacity}</path>`);
+      } else {
+        const pts = connectorPoints(it);
+        parts.push(`<circle r="${4 + (it.strokeWidth || 2)}" fill="${ACCENT}" stroke="none" opacity="0">` +
+          opacity +
+          `<animateMotion path="${connectorD(it, pts)}" dur="${dur}" repeatCount="indefinite" ` +
+          `calcMode="linear" keyPoints="0;0;1;1" keyTimes="${keyTimes([0, a, z, 1])}"/></circle>`);
+      }
+    }
+    return parts.join('\n') + '\n</g>';
+  }
+
+  function buildSVG(animated) {
     const b = contentBounds();
     const body = [];
 
@@ -1828,8 +2164,12 @@
       } else if (isConn(it)) {
         const pts = connectorPoints(it);
         const color = it.stroke === 'none' ? '#1d2129' : it.stroke;
-        const dash = it.dash ? ` stroke-dasharray="7 5"` : '';
-        body.push(`<path d="${connectorD(it, pts)}" fill="none" stroke="${color}" stroke-width="${it.strokeWidth}" stroke-linejoin="round" stroke-linecap="round"${dash}/>`);
+        const flowing = animated && it.flow;
+        const dash = flowing ? ` stroke-dasharray="8 6"` : it.dash ? ` stroke-dasharray="7 5"` : '';
+        const march = flowing
+          ? `<animate attributeName="stroke-dashoffset" values="14;0" dur="${round1(1 / doc.speed)}s" repeatCount="indefinite"/>`
+          : '';
+        body.push(`<path d="${connectorD(it, pts)}" fill="none" stroke="${color}" stroke-width="${it.strokeWidth}" stroke-linejoin="round" stroke-linecap="round"${dash}>${march}</path>`);
         const size = 5 + it.strokeWidth * 2;
         if (it.arrowEnd) body.push(`<path d="${arrowD(pts[pts.length - 1], pts[pts.length - 2], size)}" fill="${color}"/>`);
         if (it.arrowStart) body.push(`<path d="${arrowD(pts[0], pts[1], size)}" fill="${color}"/>`);
@@ -1844,6 +2184,11 @@
       } else if (it.kind === 'ink' && it.points.length > 1) {
         body.push(`<path d="${inkD(it)}" fill="none" stroke="${it.stroke}" stroke-width="${it.strokeWidth}" stroke-linecap="round" stroke-linejoin="round"/>`);
       }
+    }
+
+    if (animated) {
+      const plan = buildPlan();
+      if (plan) body.push(svgWalkthrough(plan));
     }
 
     return `<?xml version="1.0" encoding="UTF-8"?>
@@ -1886,6 +2231,7 @@ ${body.join('\n')}
   nameInput.addEventListener('change', commit);
   nameInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') nameInput.blur(); });
 
+  $('#btn-play').addEventListener('click', () => { togglePlayback(); renderInspector(); });
   $('#btn-undo').addEventListener('click', undo);
   $('#btn-redo').addEventListener('click', redo);
 
@@ -1948,6 +2294,7 @@ ${body.join('\n')}
       if (typeof data.grid === 'boolean') doc.grid = data.grid;
       if (typeof data.snap === 'boolean') doc.snap = data.snap;
       if (data.exportBg) doc.exportBg = data.exportBg;
+      if (data.speed) doc.speed = data.speed;
       return true;
     } catch { return false; }
   }
@@ -1988,6 +2335,7 @@ ${body.join('\n')}
     nameInput.value = doc.name;
     document.title = doc.name + ' — Draw';
     refreshUndo();
+    updatePlayButton();
     renderInspector();
     updateZoomLabel();
     resize();

@@ -24,6 +24,11 @@
   </label>
 
   <div class="topbar-actions">
+    <button id="btn-play" class="tb play" aria-pressed="false" title="Play the diagram through (A)">
+      <svg viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z"/></svg>
+      <span class="label">Play</span>
+    </button>
+    <span class="sep" role="separator"></span>
     <button id="btn-undo" class="tb" title="Undo (Ctrl+Z)" aria-label="Undo">
       <svg viewBox="0 0 24 24"><path d="M4 9h9a5 5 0 0 1 0 10H8"/><path d="M8 5 4 9l4 4"/></svg>
     </button>
@@ -42,6 +47,8 @@
       <div id="download-menu" class="menu" role="menu" hidden>
         <button role="menuitem" data-fmt="png">PNG image <em>.png</em></button>
         <button role="menuitem" data-fmt="svg">SVG vector <em>.svg</em></button>
+        <button role="menuitem" data-fmt="svga">Animated diagram <em>.svg</em></button>
+        <button role="menuitem" data-fmt="webm">Animated video <em>.webm</em></button>
         <button role="menuitem" data-fmt="json">Editable file <em>.json</em></button>
       </div>
     </div>
